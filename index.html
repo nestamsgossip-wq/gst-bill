@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Free GST Bill Maker</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;margin:0;padding:16px;max-width:640px;margin-inline:auto;background:#fff;color:#111}
+input,select,button{font:inherit;padding:10px;border:1px solid #bbb;border-radius:8px;width:100%;margin:4px 0;background:#fff;color:#111}
+button{background:#146c43;color:#fff;border:0;cursor:pointer}
+button.light{background:#eee;color:#111}
+.item{border:1px solid #ddd;border-radius:8px;padding:8px;margin:8px 0}
+.row{display:flex;gap:6px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{border-bottom:1px solid #ddd;padding:5px 2px;text-align:right}
+td:first-child,th:first-child{text-align:left}
+#bill{border:1px solid #999;border-radius:8px;padding:12px;margin:16px 0;overflow-wrap:anywhere}
+@media print{.noprint{display:none}body{padding:0}#bill{border:0}}
+</style>
+</head>
+<body>
+<div class="noprint">
+<button class="light" id="lang">हिन्दी</button>
+<h2 data-t="title"></h2>
+<input id="shop" data-p="shop">
+<input id="gstin" data-p="gstin" maxlength="15">
+<input id="cust" data-p="cust">
+<div class="row"><input id="no" data-p="no"><input id="date" type="date"></div>
+<select id="supply"><option value="in" data-t="intra"></option><option value="out" data-t="inter"></option></select>
+<div id="items"></div>
+<button class="light" id="add" data-t="add"></button>
+</div>
+<div id="bill"></div>
+<div class="noprint">
+<button id="pdf" data-t="pdf"></button>
+<button id="wa" data-t="wa"></button>
+<button class="light" id="clear" data-t="clear"></button>
+</div>
+<script>
+const T={
+en:{title:"Free GST Bill Maker",shop:"Shop name",gstin:"Your GSTIN (optional)",cust:"Customer name",no:"Bill no.",intra:"Same state (CGST + SGST)",inter:"Other state (IGST)",add:"+ Add item",pdf:"Print / Save as PDF",wa:"Share on WhatsApp",clear:"New bill",item:"Item",hsn:"HSN/SAC",qty:"Qty",price:"Price before GST",gst:"GST",amt:"Amount",sub:"Subtotal",total:"Total",bill:"Bill",del:"Remove",date:"Date",sure:"Clear this bill?"},
+hi:{title:"मुफ़्त GST बिल मेकर",shop:"दुकान का नाम",gstin:"आपका GSTIN (वैकल्पिक)",cust:"ग्राहक का नाम",no:"बिल नंबर",intra:"उसी राज्य में (CGST + SGST)",inter:"दूसरे राज्य में (IGST)",add:"+ सामान जोड़ें",pdf:"प्रिंट / PDF सेव करें",wa:"WhatsApp पर भेजें",clear:"नया बिल",item:"सामान",hsn:"HSN/SAC",qty:"मात्रा",price:"कीमत (GST से पहले)",gst:"GST",amt:"राशि",sub:"उप-योग",total:"कुल",bill:"बिल",del:"हटाएँ",date:"तारीख",sure:"यह बिल मिटाएँ?"}};
+const RATES=[0,0.25,3,5,18,40];
+const $=id=>document.getElementById(id);
+const blank=()=>({name:"",hsn:"",qty:1,price:"",rate:5});
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+let S={lang:"en",shop:"",gstin:"",cust:"",no:"1",date:today(),supply:"in",items:[blank()]};
+try{Object.assign(S,JSON.parse(localStorage.getItem("bill"))||{})}catch(e){}
+const t=k=>T[S.lang][k];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const money=p=>"₹"+(p/100).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+function calc(){
+  let sub=0,c=0,s=0,i=0;
+  const lines=S.items.map(x=>{
+    const amt=Math.round(Math.max(0,+x.qty||0)*Math.max(0,+x.price||0)*100);
+    sub+=amt;
+    if(S.supply==="in"){const half=Math.round(amt*x.rate/200);c+=half;s+=half}
+    else i+=Math.round(amt*x.rate/100);
+    return {...x,amt};
+  });
+  return {lines,sub,c,s,i,total:sub+c+s+i};
+}
+function show(){
+  const r=calc();
+  const tax=S.supply==="in"?[["CGST",r.c],["SGST",r.s]]:[["IGST",r.i]];
+  $("bill").innerHTML=`<h3>${esc(S.shop)||t("shop")}</h3>${S.gstin?"<div>GSTIN: "+esc(S.gstin)+"</div>":""}
+  <p><b>${t("bill")} #${esc(S.no)}</b><br>${t("date")}: ${esc(S.date.split("-").reverse().join("-"))}<br>${t("cust")}: ${esc(S.cust)}</p>
+  <table><tr><th>${t("item")}</th><th>${t("qty")}</th><th>${t("gst")}</th><th>${t("amt")}</th></tr>
+  ${r.lines.map(x=>`<tr><td>${esc(x.name)}${x.hsn?"<br><small>HSN "+esc(x.hsn)+"</small>":""}<br><small>@ ${money(Math.round((+x.price||0)*100))}</small></td><td>${esc(x.qty)}</td><td>${x.rate}%</td><td>${money(x.amt)}</td></tr>`).join("")}
+  ${[[t("sub"),r.sub],...tax,[t("total"),r.total]].map(([a,b])=>`<tr><td colspan="3"><b>${a}</b></td><td><b>${money(b)}</b></td></tr>`).join("")}</table>`;
+  try{localStorage.setItem("bill",JSON.stringify(S))}catch(e){}
+}
+function build(){
+  document.documentElement.lang=S.lang;
+  $("lang").textContent=S.lang==="en"?"हिन्दी":"English";
+  document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t(e.dataset.t));
+  document.querySelectorAll("[data-p]").forEach(e=>e.placeholder=t(e.dataset.p));
+  ["shop","gstin","cust","no","date","supply"].forEach(k=>{$(k).value=S[k];$(k).oninput=()=>{S[k]=$(k).value;show()}});
+  $("items").innerHTML="";
+  S.items.forEach((x,n)=>{
+    const d=document.createElement("div");d.className="item";
+    d.innerHTML=`<input data-k="name" placeholder="${t("item")}"><input data-k="hsn" placeholder="${t("hsn")}">
+    <div class="row"><input data-k="qty" type="number" min="0" step="any" placeholder="${t("qty")}"><input data-k="price" type="number" min="0" step="any" placeholder="${t("price")}"></div>
+    <div class="row"><select data-k="rate">${RATES.map(v=>`<option value="${v}">GST ${v}%</option>`).join("")}</select><button class="light">${t("del")}</button></div>`;
+    d.querySelectorAll("[data-k]").forEach(e=>{const k=e.dataset.k;e.value=x[k];e.oninput=()=>{x[k]=k==="rate"?+e.value:e.value;show()}});
+    d.querySelector("button").onclick=()=>{S.items.splice(n,1);if(!S.items.length)S.items=[blank()];build()};
+    $("items").append(d);
+  });
+  show();
+}
+$("lang").onclick=()=>{S.lang=S.lang==="en"?"hi":"en";build()};
+$("add").onclick=()=>{S.items.push(blank());build()};
+$("pdf").onclick=()=>print();
+$("wa").onclick=()=>{
+  const r=calc();
+  const tax=S.supply==="in"?`CGST: ${money(r.c)}\nSGST: ${money(r.s)}`:`IGST: ${money(r.i)}`;
+  const msg=`${S.shop}\n${t("bill")} #${S.no} (${S.date})\n${t("cust")}: ${S.cust}\n\n${r.lines.map(x=>`${x.name} x ${x.qty} = ${money(x.amt)} + GST ${x.rate}%`).join("\n")}\n\n${t("sub")}: ${money(r.sub)}\n${tax}\n${t("total")}: ${money(r.total)}`;
+  open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");
+};
+$("clear").onclick=()=>{if(!confirm(t("sure")))return;S={...S,cust:"",no:String((parseInt(S.no)||0)+1),date:today(),items:[blank()]};build()};
+build();
+</script>
+</body>
+</html>
